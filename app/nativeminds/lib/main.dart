@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:sqflite/sqflite.dart';
@@ -27,7 +29,17 @@ void main() {
   runApp(const NativeMindsApp());
 }
 
-const String backendUrl = 'http://192.168.194.116:8000';
+const String backendUrl = 'https://ambiguity-revival-green.ngrok-free.dev';
+const Map<String, String> _headers = {
+  'Content-Type': 'application/json',
+  'ngrok-skip-browser-warning': 'true',
+};
+
+http.Client _httpClient() {
+  final ioClient = HttpClient()
+    ..badCertificateCallback = (_, __, ___) => true;
+  return IOClient(ioClient);
+}
 
 
 
@@ -603,6 +615,8 @@ class _TutorScreenState extends State<TutorScreen> {
 
   final List<String> _subjects = ['math', 'science', 'history', 'english', 'geography'];
 
+  bool _speechAvailable = false;
+
   @override
   void initState() {
     super.initState();
@@ -610,8 +624,15 @@ class _TutorScreenState extends State<TutorScreen> {
     _selectedGrade = widget.profile['grade'];
     _tts.setSpeechRate(0.5);
     _tts.setCompletionHandler(() => setState(() => _speaking = false));
-    _fetchLessonOfDay();
     _loadStreak();
+    _initSpeech();
+  }
+
+  Future<void> _initSpeech() async {
+    final available = await _speech.initialize(
+      onError: (_) => setState(() { _listening = false; }),
+    );
+    setState(() => _speechAvailable = available);
   }
 
   Future<void> _loadStreak() async {
@@ -619,38 +640,6 @@ class _TutorScreenState extends State<TutorScreen> {
     setState(() { _currentStreak = streak['current']!; });
   }
 
-  Future<void> _fetchLessonOfDay() async {
-    await Future.delayed(const Duration(seconds: 1));
-    try {
-      final response = await http.post(
-        Uri.parse('$backendUrl/lesson-of-day'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'question': 'lesson of the day', 'language': _selectedLanguage, 'subject': _selectedSubject, 'grade': _selectedGrade}),
-      ).timeout(const Duration(seconds: 30));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(utf8.decode(response.bodyBytes));
-        if (mounted) {
-          showDialog(
-            context: context,
-            builder: (_) => AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              title: const Row(children: [
-                Text('📚 ', style: TextStyle(fontSize: 20)),
-                Text('Lesson of the Day', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFFE65100))),
-              ]),
-              content: Text(data['lesson'], style: const TextStyle(fontSize: 14, height: 1.5)),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Start Learning! 🚀', style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
-              ],
-            ),
-          );
-        }
-      }
-    } catch (_) {}
-  }
 
   Future<void> _askWithImage(ImageSource source) async {
     final XFile? image = await _picker.pickImage(source: source, imageQuality: 85);
@@ -666,14 +655,16 @@ class _TutorScreenState extends State<TutorScreen> {
     _scrollToBottom();
 
     try {
+      final ioClient = HttpClient()..badCertificateCallback = (_, __, ___) => true;
       final request = http.MultipartRequest('POST', Uri.parse('$backendUrl/ask-image'));
       request.fields['language'] = _selectedLanguage;
       request.fields['subject'] = _selectedSubject;
       request.fields['grade'] = _selectedGrade.toString();
       request.fields['question'] = question;
       request.files.add(await http.MultipartFile.fromPath('image', image.path));
+      request.headers.addAll(_headers);
 
-      final response = await request.send();
+      final response = await IOClient(ioClient).send(request);
       final responseBody = await response.stream.bytesToString();
 
       if (response.statusCode == 200) {
@@ -764,11 +755,22 @@ class _TutorScreenState extends State<TutorScreen> {
   }
 
   Future<void> _startListening() async {
-    bool available = await _speech.initialize();
-    if (available) {
-      setState(() => _listening = true);
-      _speech.listen(onResult: (result) => setState(() => _questionController.text = result.recognizedWords), localeId: _languageLocales[_selectedLanguage]);
+    if (!_speechAvailable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Microphone not available. Please grant permission.')),
+      );
+      return;
     }
+    setState(() => _listening = true);
+    final localeId = _languageLocales[_selectedLanguage];
+    final locales = await _speech.locales();
+    final supported = locales.any((l) => l.localeId == localeId);
+    await _speech.listen(
+      onResult: (result) => setState(() => _questionController.text = result.recognizedWords),
+      localeId: supported ? localeId : null,
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 5),
+    );
   }
 
   Future<void> _stopListening() async {
@@ -839,9 +841,10 @@ class _TutorScreenState extends State<TutorScreen> {
               .toList()
           : <Map<String, String>>[];
 
-      final response = await http.post(
+      final client = _httpClient();
+      final response = await client.post(
         Uri.parse('$backendUrl/ask'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({
           'question': question,
           'language': _selectedLanguage,
@@ -849,7 +852,8 @@ class _TutorScreenState extends State<TutorScreen> {
           'grade': _selectedGrade,
           'history': history,
         }),
-      );
+      ).timeout(const Duration(seconds: 240));
+      client.close();
 
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
@@ -866,7 +870,7 @@ class _TutorScreenState extends State<TutorScreen> {
         setState(() => _messages.add({'role': 'ai', 'content': 'Error: Server returned ${response.statusCode}.'}));
       }
     } catch (e) {
-      setState(() => _messages.add({'role': 'ai', 'content': 'Error: Could not connect to server.'}));
+      setState(() => _messages.add({'role': 'ai', 'content': 'Error: $e'}));
     } finally {
       setState(() => _loading = false);
       _scrollToBottom();
@@ -875,15 +879,30 @@ class _TutorScreenState extends State<TutorScreen> {
 
   List<Map<String, dynamic>> _parseQuiz(String raw) {
     final List<Map<String, dynamic>> questions = [];
-    final blocks = RegExp(r'Q\d+:.*?(?=Q\d+:|$)', dotAll: true).allMatches(raw);
-    for (final block in blocks) {
-      final text = block.group(0)!;
-      final qMatch = RegExp(r'Q\d+:\s*(.+?)\n').firstMatch(text);
-      final options = RegExp(r'([A-D])\)\s*(.+?)\n').allMatches(text).map((m) => {'letter': m.group(1)!, 'text': m.group(2)!.trim()}).toList();
-      final answerMatch = RegExp(r'Answer:\s*([A-D])').firstMatch(text);
-      if (qMatch != null && options.length == 4 && answerMatch != null) {
-        questions.add({'question': qMatch.group(1)!.trim(), 'options': options, 'answer': answerMatch.group(1)!});
+    final normalized = raw.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final lines = normalized.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    String? question;
+    final List<Map<String, String>> options = [];
+    String? answer;
+    for (final line in lines) {
+      final qMatch = RegExp(r'^Q\d+:\s*(.+)').firstMatch(line);
+      final optMatch = RegExp(r'^([A-D])\)\s*(.+)').firstMatch(line);
+      final ansMatch = RegExp(r'^Answer:\s*([A-D])').firstMatch(line);
+      if (qMatch != null) {
+        if (question != null && options.length == 4 && answer != null) {
+          questions.add({'question': question, 'options': List.from(options), 'answer': answer});
+        }
+        question = qMatch.group(1)!.trim();
+        options.clear();
+        answer = null;
+      } else if (optMatch != null && answer == null) {
+        options.add({'letter': optMatch.group(1)!, 'text': optMatch.group(2)!.trim()});
+      } else if (ansMatch != null) {
+        answer = ansMatch.group(1)!;
       }
+    }
+    if (question != null && options.length == 4 && answer != null) {
+      questions.add({'question': question, 'options': List.from(options), 'answer': answer});
     }
     return questions;
   }
@@ -891,11 +910,13 @@ class _TutorScreenState extends State<TutorScreen> {
   Future<void> _fetchExplanation(int qi, String question) async {
     setState(() => _loadingExplanation[qi] = true);
     try {
-      final response = await http.post(
+      final client = _httpClient();
+      final response = await client.post(
         Uri.parse('$backendUrl/explain'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({'question': question, 'language': _selectedLanguage, 'subject': _selectedSubject, 'grade': _selectedGrade}),
       );
+      client.close();
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         setState(() => _explanations[qi] = data['explanation']);
@@ -910,11 +931,13 @@ class _TutorScreenState extends State<TutorScreen> {
   Future<void> _fetchHint(int qi, String question) async {
     setState(() => _loadingHint[qi] = true);
     try {
-      final response = await http.post(
+      final client = _httpClient();
+      final response = await client.post(
         Uri.parse('$backendUrl/hint'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({'question': question, 'language': _selectedLanguage, 'subject': _selectedSubject, 'grade': _selectedGrade}),
       );
+      client.close();
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         setState(() => _hints[qi] = data['hint']);
@@ -970,11 +993,13 @@ class _TutorScreenState extends State<TutorScreen> {
     setState(() { _loadingQuiz = true; _showQuiz = false; });
 
     try {
-      final response = await http.post(
+      final client = _httpClient();
+      final response = await client.post(
         Uri.parse('$backendUrl/quiz'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'question': _answer.isNotEmpty ? _answer : _questionController.text, 'language': _selectedLanguage, 'subject': _selectedSubject, 'grade': _selectedGrade, 'difficulty': _selectedDifficulty}),
-      );
+        headers: _headers,
+        body: jsonEncode({'question': _selectedSubject, 'language': _selectedLanguage, 'subject': _selectedSubject, 'grade': _selectedGrade, 'difficulty': _selectedDifficulty}),
+      ).timeout(const Duration(seconds: 240));
+      client.close();
 
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
@@ -1243,15 +1268,15 @@ class _TutorScreenState extends State<TutorScreen> {
                     ),
             ),
             if (_showQuiz)
-              SizedBox(
-                height: MediaQuery.of(context).size.height * 0.45,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.5),
                 child: Card(
                   elevation: 3,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   color: kCeriseRed.withValues(alpha: 0.07),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                       Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                         const Row(children: [
                           Icon(Icons.quiz, color: kCeriseRed, size: 20),
@@ -1302,7 +1327,7 @@ class _TutorScreenState extends State<TutorScreen> {
                                             Text(_loadingHint[qi] ? 'Getting hint...' : 'Get a hint', style: const TextStyle(fontSize: 12, color: kCerulean, fontWeight: FontWeight.bold)),
                                           ]),
                                         ),
-                                      if (_hints[qi] != null)
+                                      if (_hints[qi] != null && _hints[qi]!.isNotEmpty)
                                         Container(
                                           margin: const EdgeInsets.only(top: 4, bottom: 6),
                                           padding: const EdgeInsets.all(8),
@@ -1429,9 +1454,10 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
   Future<void> _fetchFlashcards() async {
     setState(() { _loading = true; _cards = []; _current = 0; _flipped = false; });
     try {
-      final response = await http.post(
+      final client = _httpClient();
+      final response = await client.post(
         Uri.parse('$backendUrl/flashcards'),
-        headers: {'Content-Type': 'application/json'},
+        headers: _headers,
         body: jsonEncode({
           'question': _selectedSubject,
           'language': widget.profile['language'],
@@ -1440,6 +1466,7 @@ class _FlashcardsScreenState extends State<FlashcardsScreen> {
           'history': [],
         }),
       ).timeout(const Duration(seconds: 120));
+      client.close();
       if (!mounted) return;
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
