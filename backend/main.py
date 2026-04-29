@@ -87,7 +87,7 @@ async def ask_tutor(request: QuestionRequest):
 {get_grade_approach(request.grade)}
 Cultural context: {cultural_context}
 {history_text}
-IMPORTANT: Always finish your answer completely. Never stop mid-sentence. Keep answer under 8 lines.
+IMPORTANT: Always finish your answer completely. Never stop mid-sentence. Keep answer under 6 lines.
 
 Student: {sanitize(request.question)}
 
@@ -97,7 +97,7 @@ Tutor:"""
         response = ollama.chat(
             model="gemma4:e4b",
             messages=[{"role": "user", "content": prompt}],
-            options={"num_predict": 600, "temperature": 0.7}
+            options={"num_predict": 800, "temperature": 0.7}
         )
         return {"answer": response.message.content, "language": request.language, "subject": request.subject}
     except Exception as e:
