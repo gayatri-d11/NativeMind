@@ -36,17 +36,37 @@ CULTURAL_CONTEXTS = {
     "hindi": {
         "math": "Use examples from local bazaar, chai shop, cricket scoring",
         "science": "Use examples from Ganga river, local crops like wheat and rice",
-        "history": "Reference freedom struggle, local heroes",
+        "history": "Reference freedom struggle, local heroes like Bhagat Singh, Gandhi",
     },
     "tamil": {
         "math": "Use examples from local market, rice farming, temple architecture",
-        "science": "Use examples from coastal fishing, monsoon, local plants",
-        "history": "Reference Chola empire, local traditions",
+        "science": "Use examples from coastal fishing, monsoon, local plants like neem and banana",
+        "history": "Reference Chola empire, Thiruvalluvar, local traditions",
     },
     "telugu": {
-        "math": "Use examples from local farming, market trading",
-        "science": "Use examples from Krishna river, local crops",
-        "history": "Reference local kingdoms and traditions",
+        "math": "Use examples from local farming, Rythu bazaar, market trading",
+        "science": "Use examples from Krishna and Godavari rivers, local crops like cotton and chilli",
+        "history": "Reference Kakatiya dynasty, Vijayanagara empire, local traditions",
+    },
+    "bengali": {
+        "math": "Use examples from local haat bazaar, mustard farming, fish market",
+        "science": "Use examples from Sundarbans, Ganga delta, local plants like jute and rice",
+        "history": "Reference Rabindranath Tagore, freedom struggle, local heroes",
+    },
+    "kannada": {
+        "math": "Use examples from local market, silk farming, coffee plantation",
+        "science": "Use examples from Western Ghats, Cauvery river, local plants",
+        "history": "Reference Vijayanagara empire, Tipu Sultan, Kannada saints",
+    },
+    "gujarati": {
+        "math": "Use examples from local vyapaar (trade), diamond industry, kite festival",
+        "science": "Use examples from Rann of Kutch, local crops like groundnut and cotton",
+        "history": "Reference Sardar Patel, Gandhi, Somnath temple, local traditions",
+    },
+    "punjabi": {
+        "math": "Use examples from wheat farming, mandi trading, dairy farming",
+        "science": "Use examples from Punjab rivers, local crops like wheat and sugarcane",
+        "history": "Reference Sikh Gurus, Jallianwala Bagh, local heroes",
     },
 }
 
@@ -168,7 +188,9 @@ A) [option]
 B) [option]
 C) [option]
 D) [option]
-Answer: [A/B/C/D]"""
+Answer: [A/B/C/D]
+
+DO NOT bold, highlight, or mark the correct answer in the options. Only put the correct letter after Answer:"""
 
         response = ollama.chat(
             model="gemma4:e4b",
